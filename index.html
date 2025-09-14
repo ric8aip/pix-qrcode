@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gerador de PIX</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body class="bg-gray-100 flex justify-center p-4">
+  <div class="w-full max-w-md bg-white rounded-2xl shadow-lg p-6">
+    <h1 class="text-2xl font-bold text-center mb-6 text-green-600">Gerador de PIX</h1>
+    <div class="grid grid-cols-4 gap-3 mb-4">
+      <div class="chave-option text-center cursor-pointer bg-gray-200 hover:bg-green-100 rounded-xl p-3" onclick="selectKeyType('email', this)">📧<br><span class="text-xs">Email</span></div>
+      <div class="chave-option text-center cursor-pointer bg-gray-200 hover:bg-green-100 rounded-xl p-3" onclick="selectKeyType('cpf', this)">🪪<br><span class="text-xs">CPF</span></div>
+      <div class="chave-option text-center cursor-pointer bg-gray-200 hover:bg-green-100 rounded-xl p-3" onclick="selectKeyType('tel', this)">📱<br><span class="text-xs">Telefone</span></div>
+      <div class="chave-option text-center cursor-pointer bg-gray-200 hover:bg-green-100 rounded-xl p-3" onclick="selectKeyType('aleatoria', this)">🔑<br><span class="text-xs">Aleatória</span></div>
+    </div>
+    <input id="pixKey" type="text" placeholder="Digite sua chave PIX"
+      class="w-full mb-3 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500">
+    <input id="pixName" type="text" placeholder="Nome do Recebedor (máx. 25)"
+      maxlength="25"
+      class="w-full mb-3 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500">
+    <input id="pixCity" type="text" placeholder="Cidade (máx. 15)"
+      maxlength="15"
+      class="w-full mb-3 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500">
+    <input id="pixDesc" type="text" placeholder="Comentário"
+      class="w-full mb-3 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500">
+    <input id="pixValue" type="number" step="0.01" placeholder="Valor (R$)"
+      class="w-full mb-3 p-3 border rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500">
+    <button onclick="generatePix()"
+      class="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl font-semibold mb-4">
+      Gerar QR Code
+    </button>
+    <textarea id="pixPayload" rows="4" readonly
+      class="w-full p-3 border rounded-xl mb-3 text-sm"></textarea>
+    <div class="flex flex-col sm:flex-row gap-3">
+      <button class="flex-1 bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl" onclick="copyPix()">📋 Copiar</button>
+      <button class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-xl" onclick="payPix()">💳 Pagar</button>
+      <button class="flex-1 bg-orange-500 hover:bg-orange-600 text-white py-3 rounded-xl" onclick="downloadQR()">⬇️ Baixar</button>
+    </div>
+    <div class="flex justify-center mt-6">
+      <div id="qrcode" class="p-2 bg-white rounded-xl shadow"></div>
+    </div>
+  </div>
+  <script>
+    let selectedType = null;
+    let lastPayload = "";
+    function selectKeyType(type, el) {
+      selectedType = type;
+      document.querySelectorAll('.chave-option').forEach(div => div.classList.remove('ring-2', 'ring-green-500'));
+      el.classList.add('ring-2', 'ring-green-500');
+    }
+    function generatePix() {
+      const key = document.getElementById('pixKey').value.trim();
+      const name = document.getElementById('pixName').value.trim() || "NOME";
+      const city = document.getElementById('pixCity').value.trim() || "CIDADE";
+      const desc = document.getElementById('pixDesc').value.trim();
+      const amount = document.getElementById('pixValue').value;
+      if (!selectedType) { alert("Selecione o tipo de chave PIX!"); return; }
+      if (!key) { alert("Digite a chave PIX!"); return; }
+      function emv(id, value) {
+        const len = value.length.toString().padStart(2, '0');
+        return id + len + value;
+      }
+      let payload =
+        emv("00","01") +
+        emv("26",
+            emv("00","BR.GOV.BCB.PIX") +
+            emv("01", key)
+        ) +
+        emv("52","0000") +
+        emv("53","986") +
+        (amount ? emv("54", amount) : "") +
+        emv("58","BR") +
+        emv("59", name) +
+        emv("60", city) +
+        (desc ? emv("62", emv("05", desc)) : "");
+      payload += "6304";
+      payload += crc16(payload);
+      lastPayload = payload;
+      document.getElementById('pixPayload').value = payload;
+      document.getElementById('qrcode').innerHTML = "";
+      new QRCode(document.getElementById("qrcode"), payload);
+    }
+    function copyPix() {
+      if (!lastPayload) { alert("Nenhum PIX gerado!"); return; }
+      navigator.clipboard.writeText(lastPayload).then(() => alert("Código PIX copiado!"));
+    }
+    function payPix() {
+      if (!lastPayload) { alert("Nenhum PIX gerado!"); return; }
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile) {
+        window.location.href = "pix://" + lastPayload;
+      } else {
+        const win = window.open("", "_blank");
+        win.document.write(`
+          <html>
+            <head>
+              <title>Pagamento PIX</title>
+              <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+              <style>body{display:flex;justify-content:center;align-items:center;height:100vh;margin:0;}</style>
+            </head>
+            <body>
+              <div id="qrcode"></div>
+              <script>new QRCode(document.getElementById("qrcode"), "${lastPayload}");</script>
+            </body>
+          </html>
+        `);
+      }
+    }
+    function downloadQR() {
+      const canvas = document.querySelector("#qrcode canvas");
+      if (!canvas) { alert("Nenhum QR Code gerado!"); return; }
+      const link = document.createElement("a");
+      link.href = canvas.toDataURL("image/png");
+      link.download = "pix-qrcode.png";
+      link.click();
+    }
+    function crc16(payload) {
+      function polinomioCRC(crc, byte) {
+        crc ^= (byte << 8);
+        for (let i = 0; i < 8; i++) {
+          crc = (crc & 0x8000) !== 0 ? ((crc << 1) ^ 0x1021) : (crc << 1);
+        }
+        return crc & 0xFFFF;
+      }
+      let crc = 0xFFFF;
+      for (let i = 0; i < payload.length; i++) {
+        crc = polinomioCRC(crc, payload.charCodeAt(i));
+      }
+      return crc.toString(16).toUpperCase().padStart(4, '0');
+    }
+  </script>
+</body>
+</html>
